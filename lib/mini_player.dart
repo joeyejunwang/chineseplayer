@@ -1,0 +1,625 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import 'playback_manager.dart';
+
+/// Returns the appropriate icon for a given repeat mode.
+IconData _getRepeatModeIcon(LyricRepeatMode mode) {
+  switch (mode) {
+    case LyricRepeatMode.natural:
+      return Icons.play_arrow_rounded;
+    case LyricRepeatMode.repeatOne:
+      return Icons.repeat_rounded;
+    case LyricRepeatMode.repeatTwo:
+      return Icons.repeat_one_rounded;
+    case LyricRepeatMode.repeatThree:
+      return Icons.repeat_one_rounded;
+    case LyricRepeatMode.repeatAll:
+      return Icons.repeat_on_rounded;
+  }
+}
+
+/// Compact dropdown for selecting a [LyricRepeatMode].
+class _RepeatModeDropdown extends StatelessWidget {
+  const _RepeatModeDropdown({
+    required this.repeatMode,
+    required this.onChanged,
+  });
+
+  final LyricRepeatMode repeatMode;
+  final ValueChanged<LyricRepeatMode?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PopupMenuButton<LyricRepeatMode>(
+      tooltip: 'Lyric repeat mode (R)',
+      initialValue: repeatMode,
+      onSelected: onChanged,
+      itemBuilder: (context) => [
+        for (final mode in LyricRepeatMode.values)
+          PopupMenuItem<LyricRepeatMode>(
+            value: mode,
+            child: Row(
+              children: [
+                Icon(
+                  _getRepeatModeIcon(mode),
+                  size: 18,
+                  color: mode == repeatMode
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  mode.label,
+                  style: TextStyle(
+                    fontWeight: mode == repeatMode
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                    color: mode == repeatMode
+                        ? theme.colorScheme.primary
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _getRepeatModeIcon(repeatMode),
+              size: 16,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              repeatMode.shortLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.arrow_drop_down_rounded,
+              size: 18,
+              color: theme.colorScheme.primary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CircleProgress extends StatelessWidget {
+  const _CircleProgress({
+    required this.progress,
+    required this.color,
+    required this.backgroundColor,
+    this.strokeWidth = 3,
+    this.size = 40,
+  });
+
+  final double progress;
+  final Color color;
+  final Color backgroundColor;
+  final double strokeWidth;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _CircleProgressPainter(
+          progress: progress.clamp(0.0, 1.0),
+          color: color,
+          backgroundColor: backgroundColor,
+          strokeWidth: strokeWidth,
+        ),
+      ),
+    );
+  }
+}
+
+class _CircleProgressPainter extends CustomPainter {
+  _CircleProgressPainter({
+    required this.progress,
+    required this.color,
+    required this.backgroundColor,
+    required this.strokeWidth,
+  });
+
+  final double progress;
+  final Color color;
+  final Color backgroundColor;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final radius = (math.min(cx, cy) - strokeWidth / 2);
+
+    final bg = Paint()
+      ..color = backgroundColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(Offset(cx, cy), radius, bg);
+
+    if (progress <= 0) return;
+
+    final fg = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(cx, cy), radius: radius),
+      -math.pi / 2,
+      2 * math.pi * progress,
+      false,
+      fg,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CircleProgressPainter old) =>
+      old.progress != progress ||
+      old.color != color ||
+      old.backgroundColor != backgroundColor;
+}
+
+/// Compact horizontal volume slider (0–100).
+class _VolumeSlider extends StatelessWidget {
+  const _VolumeSlider({required this.volume, required this.onChanged});
+
+  final double volume; // 0.0 – 1.0
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SizedBox(
+      height: 36,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            volume == 0
+                ? Icons.volume_off
+                : volume < 0.4
+                ? Icons.volume_mute
+                : volume < 0.75
+                ? Icons.volume_down
+                : Icons.volume_up,
+            color: theme.colorScheme.onSurfaceVariant,
+            size: 20,
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 110,
+            child: SliderTheme(
+              data: SliderThemeData(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                activeTrackColor: theme.colorScheme.primary,
+                inactiveTrackColor: theme.colorScheme.surfaceContainerHighest,
+                thumbColor: theme.colorScheme.primary,
+                overlayColor: theme.colorScheme.primary.withValues(alpha: 0.12),
+              ),
+              child: Overlay.wrap(
+                alwaysSizeToContent: true,
+                clipBehavior: Clip.none,
+                child: Slider(value: volume, onChanged: onChanged),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniBtn extends StatelessWidget {
+  const _MiniBtn({
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.isActive = false,
+  });
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    Widget btn = Material(
+      color: isActive
+          ? theme.colorScheme.primaryContainer
+          : theme.colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Icon(
+            icon,
+            size: 20,
+            color: onPressed == null
+                ? theme.disabledColor
+                : isActive
+                ? theme.colorScheme.onPrimaryContainer
+                : null,
+          ),
+        ),
+      ),
+    );
+
+    if (tooltip != null) {
+      btn = Tooltip(message: tooltip!, child: btn);
+    }
+    return btn;
+  }
+}
+
+class _LyricRulerPainter extends CustomPainter {
+  _LyricRulerPainter({
+    required this.totalCount,
+    required this.currentIndex,
+    required this.theme,
+  });
+
+  final int totalCount;
+  final int currentIndex;
+  final ThemeData theme;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (totalCount == 0) return;
+
+    final paint = Paint()
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+
+    final activePaint = Paint()
+      ..color = theme.colorScheme.primary
+      ..strokeWidth = 2;
+
+    final preferredTickCount = totalCount > 50 ? 10 : (totalCount > 20 ? 5 : 1);
+    final maxTickCount = math.max(1, (size.width / 32).floor());
+    final tickCount = math.min(preferredTickCount, maxTickCount);
+    final step = totalCount > tickCount ? (totalCount / tickCount).floor() : 1;
+    final lastIndex = totalCount - 1;
+    const minimumLabelGap = 24.0;
+
+    for (int i = 0; i < totalCount; i++) {
+      final x =
+          12 + (i / (totalCount - 1).clamp(1, totalCount)) * (size.width - 24);
+      final isActive = i <= currentIndex;
+      final isLast = i == lastIndex;
+      final isRegularMajor = i % step == 0;
+      final isMajor = isRegularMajor || isLast;
+
+      paint.color = isActive
+          ? theme.colorScheme.primary
+          : theme.colorScheme.outlineVariant;
+      paint.strokeWidth = isActive ? 2 : (isMajor ? 1.5 : 1);
+
+      const tickHeight = 8.0;
+      canvas.drawLine(
+        Offset(x, size.height - tickHeight),
+        Offset(x, size.height),
+        paint,
+      );
+
+      final distanceToLastLabel =
+          ((lastIndex - i) / lastIndex.clamp(1, totalCount)) *
+          (size.width - 24);
+      final shouldPaintLabel =
+          isLast || (isRegularMajor && distanceToLastLabel >= minimumLabelGap);
+      if (shouldPaintLabel) {
+        final textPainter = TextPainter(
+          text: TextSpan(
+            text: '${i + 1}',
+            style: TextStyle(
+              fontSize: 8,
+              color: isActive
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outline,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        );
+        textPainter.layout();
+        final labelX = (x - textPainter.width / 2).clamp(
+          0.0,
+          size.width - textPainter.width,
+        );
+        textPainter.paint(canvas, Offset(labelX, 2));
+      }
+    }
+
+    if (currentIndex >= 0) {
+      final progressX =
+          12 +
+          (currentIndex / (totalCount - 1).clamp(1, totalCount)) *
+              (size.width - 24);
+      canvas.drawLine(
+        Offset(12, size.height - 4),
+        Offset(progressX, size.height - 4),
+        activePaint..strokeWidth = 6,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LyricRulerPainter old) =>
+      old.currentIndex != currentIndex || old.totalCount != totalCount;
+}
+
+/// Bottom mini-player bar (Listening mode only).
+class MiniPlayerBar extends StatelessWidget {
+  const MiniPlayerBar({
+    super.key,
+    required this.onToggleSubtitleTrack,
+  });
+
+  final VoidCallback onToggleSubtitleTrack;
+
+  static const double height = 80;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final pm = PlaybackManager.instance;
+
+    return Material(
+      color: theme.colorScheme.surfaceContainerHigh,
+      shape: const Border(
+        top: BorderSide(color: Colors.transparent, width: 0.5),
+      ),
+      child: SizedBox(
+        height: height,
+        child: ListenableBuilder(
+          listenable: pm,
+          builder: (context, _) {
+            final hasMedia = pm.hasMedia;
+            final isPlaying = pm.isPlaying;
+            final progress = pm.progress;
+            final vol = pm.volume;
+            return Container(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHigh,
+                border: Border(
+                  top: BorderSide(
+                    color: theme.colorScheme.outlineVariant,
+                    width: 0.5,
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(width: 20),
+
+                  // ── Progress ring & Play/Pause ──
+                  SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (hasMedia)
+                          _CircleProgress(
+                            progress: progress,
+                            color: theme.colorScheme.primary,
+                            backgroundColor:
+                                theme.colorScheme.surfaceContainerHighest,
+                            strokeWidth: 3,
+                            size: 44,
+                          )
+                        else
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color:
+                                  theme.colorScheme.surfaceContainerHighest,
+                            ),
+                          ),
+                        GestureDetector(
+                          onTap: hasMedia ? () => pm.togglePlay() : null,
+                          child: Icon(
+                            hasMedia
+                                ? (isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded)
+                                : Icons.music_note_outlined,
+                            color: hasMedia
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                            size: 28,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+
+                  // ── Transport controls ──
+                  if (hasMedia)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _MiniBtn(
+                          icon: Icons.skip_previous_rounded,
+                          onPressed: () => pm.playFirstLyric(),
+                          tooltip: 'First lyric (Home)',
+                        ),
+                        const SizedBox(width: 4),
+                        _MiniBtn(
+                          icon: Icons.fast_rewind_rounded,
+                          onPressed: () => pm.playPreviousLyric(),
+                          tooltip: 'Previous lyric ←',
+                        ),
+                        const SizedBox(width: 4),
+                        _MiniBtn(
+                          icon: Icons.fast_forward_rounded,
+                          onPressed: () => pm.playNextLyric(),
+                          tooltip: 'Next lyric →',
+                        ),
+                        const SizedBox(width: 4),
+                        _MiniBtn(
+                          icon: Icons.skip_next_rounded,
+                          onPressed: () => pm.playLastLyric(),
+                          tooltip: 'Last lyric (End)',
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                    )
+                  else
+                    const SizedBox(width: 152),
+
+                  // ── Lyric repeat mode dropdown ──
+                  if (hasMedia)
+                    _RepeatModeDropdown(
+                      repeatMode: pm.repeatMode,
+                      onChanged: (mode) {
+                        if (mode != null) pm.setRepeatMode(mode);
+                      },
+                    )
+                  else
+                    const SizedBox(width: 36, height: 36),
+                  const SizedBox(width: 4),
+
+                  // ── Subtitle track toggle ──
+                  _MiniBtn(
+                    icon: pm.showSubtitleTrack
+                        ? Icons.closed_caption_rounded
+                        : Icons.closed_caption_off_rounded,
+                    onPressed: hasMedia ? onToggleSubtitleTrack : null,
+                    tooltip: pm.showSubtitleTrack
+                        ? 'Subtitles on (S) — click to turn off'
+                        : 'Subtitles off (S) — click to enable',
+                    isActive: pm.showSubtitleTrack,
+                  ),
+                  const SizedBox(width: 4),
+
+                  // ── Lyric visibility toggle ──
+                  _MiniBtn(
+                    icon: pm.showLyric
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    onPressed: hasMedia ? () => pm.toggleShowLyric() : null,
+                    tooltip: pm.showLyric
+                        ? 'Show lyric on (L) — click to turn off'
+                        : 'Show lyric off (L) — click to show current lyric',
+                    isActive: pm.showLyric,
+                  ),
+                  const SizedBox(width: 4),
+
+                  // ── Desktop lyric overlay toggle ──
+                  _MiniBtn(
+                    icon: Icons.desktop_windows_rounded,
+                    onPressed: Platform.isWindows && hasMedia
+                        ? () => pm.toggleShowDesktopLyric()
+                        : null,
+                    tooltip: !Platform.isWindows
+                        ? 'Desktop lyrics are available on Windows'
+                        : pm.showDesktopLyric
+                        ? 'Desktop lyrics on — drag to move; drag an edge to resize'
+                        : 'Desktop lyrics off — click to turn on',
+                    isActive: pm.showDesktopLyric,
+                  ),
+
+                  const SizedBox(width: 12),
+
+                  // ── Lyric progress ruler ──
+                  if (hasMedia && pm.hasSubtitles)
+                    Expanded(
+                      child: SizedBox(
+                        height: 24,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final w = constraints.maxWidth;
+                            return CustomPaint(
+                              painter: _LyricRulerPainter(
+                                totalCount: pm.subtitles.length,
+                                currentIndex: pm.currentLyricIndex,
+                                theme: theme,
+                              ),
+                              child: GestureDetector(
+                                onTapDown: (details) {
+                                  final box =
+                                      context.findRenderObject() as RenderBox;
+                                  final local = box.globalToLocal(
+                                    details.globalPosition,
+                                  );
+                                  final ratio = ((local.dx - 12) / (w - 24))
+                                      .clamp(0.0, 1.0);
+                                  final target =
+                                      (ratio * (pm.subtitles.length - 1))
+                                          .round()
+                                          .clamp(0, pm.subtitles.length - 1);
+                                  if (target >= 0 &&
+                                      target < pm.subtitles.length) {
+                                    final entry = pm.subtitles[target];
+                                    pm.seek(entry.start);
+                                  }
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+
+                  const SizedBox(width: 12),
+
+                  // ── Volume slider ──
+                  if (hasMedia)
+                    SizedBox(
+                      width: 156,
+                      child: _VolumeSlider(
+                        volume: vol,
+                        onChanged: (v) => pm.setVolume(v),
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 156),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
